@@ -15,6 +15,10 @@ class SnapshotRedirectTest(unittest.TestCase):
             Request(origin + "/"), None, 302, "Found", {}, destination
         )
 
+    def test_static_page_points_join_to_worker(self):
+        html = module["for_static_host"]("<html><head></head><body></body></html>")
+        self.assertIn(f'<meta name="lab-api" content="{origin}">', html)
+
     def test_platform_redirect(self):
         self.assertEqual(self.redirect(origin + "/about").full_url, origin + "/about")
 

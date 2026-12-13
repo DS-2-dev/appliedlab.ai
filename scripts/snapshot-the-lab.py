@@ -2,7 +2,7 @@
 # output directory so obsolete files cannot carry over between snapshots.
 # The Pages workflow runs this on a schedule and keeps the last successful
 # deployment if a required page or asset cannot be fetched.
-import re, sys, os, urllib.request
+import json, re, sys, os, urllib.request
 from urllib.error import URLError
 from urllib.parse import urlsplit
 
@@ -61,16 +61,21 @@ def for_static_host(html):
     html = re.sub(r'((?:href=|\\":)\\?")/api/meetings', lambda m: m.group(1) + ORIGIN + "/api/meetings", html)
     if 'data-testid="reminder-form"' in html:
         html = html.replace("</body>", REMINDER_FIX + "</body>")
-    return html
+    return html.replace("</head>", f'<meta name="lab-api" content="{ORIGIN}"></head>', 1)
 
 
 ASSET_PREFIX = ("/_next/", "/api/public-image", "/api/brand", "/fonts/")
 def snapshot(out):
     # The old addresses stay in the list: the platform sends each on to its new page, so old links keep working.
-    pages = ["/", "/features", "/get-involved", "/about", "/stories", "/meet",
+    pages = ["/", "/features", "/arch", "/privacy", "/stories", "/meet",
              "/how-it-works", "/students", "/partners", "/faculty", "/principles", "/showcase"]
     main_pages = set(pages)
     seen, assets, skipped, broken = set(), set(), set(), []
+    manifest = json.loads(get("/site-assets.json")[0])
+    if not manifest or not all(re.fullmatch(r"/(?:members/)?[a-z0-9-]+\.(?:webp|svg|txt)", asset) for asset in manifest):
+        sys.exit("Invalid public image manifest")
+    required = set(manifest) | {"/llms.txt"}
+    assets.update(required)
     while pages:
         p = pages.pop(0)
         if p in seen:
@@ -112,7 +117,7 @@ def snapshot(out):
             body, ct = get(a)
         except Exception as e:
             print("FAIL asset", a, e)
-            if a.startswith("/_next/static/") and a.endswith((".css", ".js")):
+            if a in required or a.startswith("/_next/static/"):
                 broken.append(a)
             continue
         save(out, a, body)
@@ -124,8 +129,7 @@ def snapshot(out):
             for m in refs:
                 assets.add(m if m.startswith("/") else "/_next/" + m)
 
-    for extra in ["/favicon.ico", "/robots.txt", "/icon.svg", "/icon.png", "/apple-icon.png", "/sitemap.xml",
-                  "/stories/rss.xml"]:
+    for extra in ["/robots.txt", "/sitemap.xml", "/stories/rss.xml"]:
         try:
             b, _ = get(extra)
             save(out, extra, b.replace(ORIGIN.encode(), b"https://appliedlab.ai"))
@@ -133,21 +137,21 @@ def snapshot(out):
         except Exception:
             pass
 
-    # The platform's own pages (sign in, join, the Workspace) stay on the Worker. These stand-ins send people there,
-    # keeping ?as=partner and the like. The old site's /login and /signup land in the same places.
-    STUBS = {"signin": "/signin", "join": "/join", "login": "/signin", "signup": "/join", "w": "/w", "thelab": "/w", "demo": "/demo",
-             "arch": "/w", **{f"join/{k}": f"/join/{k}" for k in ("student", "faculty", "partner", "donor", "rep")}}
-    for path, to in STUBS.items():
-        dest = ORIGIN + to
-        save(out, f"/{path}/index.html", f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>The Lab</title>
-    <script>location.replace("{dest}" + location.search + location.hash);</script>
+    # Use local links for old bookmarks. No private tokens go into the notice URL.
+    redirects = {name: "/arch/" for name in ("signin", "login", "signup", "w", "p", "thelab", "demo")}
+    redirects.update({key: f"/?{key}=open" for key in ("about", "projects", "network", "join")})
+    redirects.update({f"join/{kind}": "/?join=open" for kind in ("student", "faculty", "partner", "donor", "rep")})
+    redirects.update({"get-involved": "/?join=open", "qa": "/?join=open"})
+    for path, dest in redirects.items():
+        save(out, f"/{path}/index.html", f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <title>WSU AI Lab</title><link rel="icon" href="/lab-icon.svg">
     <meta http-equiv="refresh" content="0;url={dest}"></head>
-    <body><a href="{dest}">Continue to The Lab</a></body></html>
+    <body><a href="{dest}">Continue to WSU AI Lab</a></body></html>
     """.encode())
 
     # Any other address (a project, a Workspace page, a profile, a link from an email) belongs to the platform.
-    save(out, "/404.html", f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>The Lab</title>
-    <script>location.replace("{ORIGIN}" + location.pathname + location.search + location.hash);</script></head>
+    save(out, "/404.html", rf"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>The Lab</title>
+    <script>location.replace(/^\/(w|p|f|invite|dev|demo|signin|auth)(\/|$)/i.test(location.pathname) ? "/arch/" : "{ORIGIN}" + location.pathname + location.search + location.hash);</script></head>
     <body><a href="{ORIGIN}">Continue to The Lab</a></body></html>
     """.encode())
 

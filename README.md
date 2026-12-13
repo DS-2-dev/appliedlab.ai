@@ -15,7 +15,7 @@ python3 -I scripts/snapshot-the-lab.py "$preview_dir"
 python3 -m http.server --bind 127.0.0.1 --directory "$preview_dir" 8000
 ```
 
-Open http://localhost:8000. Sign-in and workspace links open the platform.
+Open http://localhost:8000. Arch links show the redevelopment notice. Join notes are sent from the live site to the Worker. The snapshot also saves the images listed in the platform’s /site-assets.json manifest.
 
 ## Publish workflow or snapshot changes
 
