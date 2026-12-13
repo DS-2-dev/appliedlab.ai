@@ -127,7 +127,9 @@ def snapshot(out):
             refs += re.findall(r'"(/_next/static/[^"]+)"', t)
             refs += re.findall(r'"(static/(?:chunks|media)/[^"]+)"', t)
             for m in refs:
-                assets.add(m if m.startswith("/") else "/_next/" + m)
+                # Next runtime strings include directory prefixes such as /_next/static/immutable.
+                if "." in urlsplit(m).path.rsplit("/", 1)[-1]:
+                    assets.add(m if m.startswith("/") else "/_next/" + m)
 
     for extra in ["/robots.txt", "/sitemap.xml", "/stories/rss.xml"]:
         try:
